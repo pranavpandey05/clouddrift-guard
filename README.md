@@ -60,6 +60,21 @@ python scripts/benchmark_scan.py
 python scripts/benchmark_scan.py --url http://localhost:8000
 ```
 
+## Local Lab & Docker Notes
+
+- **Windows host baseline**: `docker` was not installed on the test Windows host, so LocalStack and `sample_webapp` were not started there. Instead, offline verification used the `artifacts/` baseline (null-cloud scan score `57.63` and the in-process `TestClient` benchmark via `python scripts/benchmark_scan.py`) along with mocked `pytest` coverage in `tests/test_correlator.py`.
+- **Running the full LocalStack lab once Docker Desktop is installed**:
+  1. Install and start **Docker Desktop** (ensure `docker compose` is available in your shell).
+  2. Start LocalStack (`s3,iam` on `:4566`) and `sample_webapp` (`:8001`):
+     ```bash
+     docker compose -f lab/docker-compose.yml up -d
+     ```
+  3. Seed the intentional S3 and IAM misconfigurations:
+     ```bash
+     python lab/seed_misconfigs.py
+     ```
+  4. Start the backend (`uvicorn app.main:app --reload --port 8000` from `backend/`) and open `http://localhost:8000/`.
+
 ## API Summary
 
 | Method | Endpoint | Description |

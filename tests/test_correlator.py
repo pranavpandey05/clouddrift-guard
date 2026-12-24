@@ -1,15 +1,22 @@
 """Unit tests for attack correlation, scoring monotonicity, delta computation, and redaction."""
 
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
+from app.database import Base, get_db
 from app.engine.correlator import correlate
 from app.engine.scorer import compute_delta, score_findings
+from app.main import app
 from app.models import AttackChain, Finding, ScanResponse, SeverityLevel
 from app.scanners.web_scanner import WebScanner
 
@@ -264,3 +271,192 @@ def test_web_scanner_secret_redaction():
     assert raw_access_key not in env_findings[0].evidence
     assert "[REDACTED:sha256=" in env_findings[0].evidence
     assert "company-backups-dev" in env_findings[0].metadata.get("bucket_references", [])
+
+
+class _MockS3Client:
+    """Deterministic in-memory S3 client stub for offline remediation tests."""
+
+    def __init__(self, state: dict) -> None:
+        self._state = state
+
+    def put_bucket_acl(self, Bucket: str, ACL: str) -> None:
+        if ACL == "private":
+            self._state["public_acl"] = False
+
+    def delete_bucket_policy(self, Bucket: str) -> None:
+        self._state["public_policy"] = False
+
+    def put_public_access_block(
+        self, Bucket: str, PublicAccessBlockConfiguration: dict
+    ) -> None:
+        if all(PublicAccessBlockConfiguration.values()):
+            self._state["public_access_block"] = True
+
+
+class _MockIAMClient:
+    """Deterministic in-memory IAM client stub for offline remediation tests."""
+
+    def __init__(self, state: dict) -> None:
+        self._state = state
+
+    def list_role_policies(self, RoleName: str) -> dict:
+        return {"PolicyNames": list(self._state["inline_policies"].keys())}
+
+    def get_role_policy(self, RoleName: str, PolicyName: str) -> dict:
+        return {"PolicyDocument": json.dumps(self._state["inline_policies"][PolicyName])}
+
+    def delete_role_policy(self, RoleName: str, PolicyName: str) -> None:
+        self._state["inline_policies"].pop(PolicyName, None)
+
+
+def test_offline_scan_remediate_compare_flow(tmp_path: Path):
+    """Exercise POST /api/scan -> POST /api/remediate -> GET /api/scans/compare offline."""
+    db_path = tmp_path / "test_clouddrift.db"
+    test_engine = create_engine(
+        f"sqlite:///{db_path}", connect_args={"check_same_thread": False}
+    )
+    TestingSessionLocal = sessionmaker(
+        autocommit=False, autoflush=False, bind=test_engine
+    )
+    Base.metadata.create_all(bind=test_engine)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    lab_state = {
+        "public_acl": True,
+        "public_policy": True,
+        "public_access_block": False,
+        "inline_policies": {
+            "dev-backup-inline-policy": {
+                "Version": "2012-10-17",
+                "Statement": [{"Effect": "Allow", "Action": "*", "Resource": "*"}],
+            }
+        },
+    }
+
+    def fake_cloud_scan(_self, bucket_name: str, role_name: str) -> list[Finding]:
+        findings: list[Finding] = []
+        if lab_state["public_acl"]:
+            findings.append(
+                _make_cloud_finding(
+                    f"cloud-s3-public-acl-{bucket_name}",
+                    "s3_public_acl",
+                    severity=SeverityLevel.HIGH,
+                    bucket_name=bucket_name,
+                )
+            )
+        if lab_state["public_policy"]:
+            findings.append(
+                _make_cloud_finding(
+                    f"cloud-s3-public-policy-{bucket_name}",
+                    "s3_public_policy",
+                    severity=SeverityLevel.CRITICAL,
+                    bucket_name=bucket_name,
+                )
+            )
+        if lab_state["inline_policies"]:
+            findings.append(
+                _make_cloud_finding(
+                    f"cloud-iam-wildcard-{role_name}-dev-backup-inline-policy",
+                    "iam_wildcard_privilege",
+                    severity=SeverityLevel.HIGH,
+                    role_name=role_name,
+                )
+            )
+        return findings
+
+    simulated_web_findings = [
+        _make_web_finding(
+            "web-exposed-env",
+            "exposed_env",
+            severity=SeverityLevel.CRITICAL,
+            evidence="BUCKET_URL=http://localhost:4566/company-backups-dev/backup.tar.gz",
+            bucket_references=["company-backups-dev"],
+        ),
+        _make_web_finding(
+            "web-exposed-config",
+            "exposed_config",
+            severity=SeverityLevel.HIGH,
+            bucket_references=["company-backups-dev"],
+        ),
+        _make_web_finding(
+            "web-permissive-cors",
+            "permissive_cors",
+            severity=SeverityLevel.HIGH,
+        ),
+    ]
+
+    def fake_boto3_client(service_name: str, **_kwargs):
+        if service_name == "s3":
+            return _MockS3Client(lab_state)
+        if service_name == "iam":
+            return _MockIAMClient(lab_state)
+        raise AssertionError(f"Unexpected boto3 service: {service_name}")
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with (
+            patch("app.main.CloudScanner.scan", new=fake_cloud_scan),
+            patch("app.main.WebScanner.scan", return_value=simulated_web_findings),
+            patch("app.main.boto3.client", side_effect=fake_boto3_client),
+            TestClient(app) as client,
+        ):
+            scan_payload = {
+                "webapp_url": "http://localhost:8001",
+                "bucket_name": "company-backups-dev",
+                "role_name": "dev-backup-role",
+            }
+            before_resp = client.post("/api/scan", json=scan_payload)
+            assert before_resp.status_code == 200
+            before_data = before_resp.json()
+            before_chain_ids = {c["id"] for c in before_data["attack_chains"]}
+            assert "chain-web-config-to-public-s3" in before_chain_ids
+            assert "chain-web-exposure-to-iam-escalation" in before_chain_ids
+
+            rem_resp = client.post(
+                "/api/remediate",
+                json={
+                    "bucket_name": "company-backups-dev",
+                    "role_name": "dev-backup-role",
+                    "dry_run": False,
+                },
+            )
+            assert rem_resp.status_code == 200
+            rem_data = rem_resp.json()
+            assert rem_data["dry_run"] is False
+            assert len(rem_data["actions_taken"]) == 4
+
+            after_resp = client.post("/api/scan", json=scan_payload)
+            assert after_resp.status_code == 200
+            after_data = after_resp.json()
+            assert after_data["risk_score"] < before_data["risk_score"]
+            assert after_data["attack_chains"] == []
+
+            compare_resp = client.get(
+                "/api/scans/compare",
+                params={
+                    "base_id": before_data["scan_id"],
+                    "target_id": after_data["scan_id"],
+                },
+            )
+            assert compare_resp.status_code == 200
+            delta = compare_resp.json()
+            assert delta["risk_score_delta"] < 0
+            assert {f["id"] for f in delta["resolved_findings"]} == {
+                "cloud-s3-public-acl-company-backups-dev",
+                "cloud-s3-public-policy-company-backups-dev",
+                "cloud-iam-wildcard-dev-backup-role-dev-backup-inline-policy",
+            }
+            assert delta["new_findings"] == []
+            assert {c["id"] for c in delta["resolved_attack_chains"]} == {
+                "chain-web-config-to-public-s3",
+                "chain-web-exposure-to-iam-escalation",
+            }
+    finally:
+        app.dependency_overrides.clear()
+        test_engine.dispose()
