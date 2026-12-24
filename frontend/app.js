@@ -12,33 +12,36 @@
     history: [],
     selectedForCompare: new Set(),
     findingFilter: "all",
+    showErrors: false,
   };
 
   const els = {
     statusLine: document.getElementById("statusLine"),
+    activeScanId: document.getElementById("activeScanId"),
+    downloadReportBtn: document.getElementById("downloadReportBtn"),
     webappUrl: document.getElementById("webappUrl"),
     bucketName: document.getElementById("bucketName"),
     roleName: document.getElementById("roleName"),
     runScanBtn: document.getElementById("runScanBtn"),
-    remediateBtn: document.getElementById("remediateBtn"),
-    dryRunToggle: document.getElementById("dryRunToggle"),
     demoModeToggle: document.getElementById("demoModeToggle"),
+    remediateBtn: document.getElementById("remediateBtn"),
     compareLatestBtn: document.getElementById("compareLatestBtn"),
-    downloadReportBtn: document.getElementById("downloadReportBtn"),
+    moreBtn: document.getElementById("moreBtn"),
+    morePopover: document.getElementById("morePopover"),
+    dryRunToggle: document.getElementById("dryRunToggle"),
     refreshHistoryBtn: document.getElementById("refreshHistoryBtn"),
     remediateOutput: document.getElementById("remediateOutput"),
     kpiScore: document.getElementById("kpiScore"),
     kpiSeverity: document.getElementById("kpiSeverity"),
     kpiDelta: document.getElementById("kpiDelta"),
-    kpiFindings: document.getElementById("kpiFindings"),
     kpiChains: document.getElementById("kpiChains"),
     deltaPanel: document.getElementById("deltaPanel"),
     deltaIds: document.getElementById("deltaIds"),
     deltaSummary: document.getElementById("deltaSummary"),
     deltaDetails: document.getElementById("deltaDetails"),
-    activeScanId: document.getElementById("activeScanId"),
     chainsContainer: document.getElementById("chainsContainer"),
     findingsContainer: document.getElementById("findingsContainer"),
+    errorsToggleBtn: document.getElementById("errorsToggleBtn"),
     playbookContainer: document.getElementById("playbookContainer"),
     historyBody: document.getElementById("historyBody"),
     compareSelectedBtn: document.getElementById("compareSelectedBtn"),
@@ -62,6 +65,11 @@
   function severityBadge(sev) {
     const normalized = String(sev || "info").toLowerCase();
     return makeEl("span", `badge sev-${normalized}`, normalized);
+  }
+
+  function isErrorFinding(finding) {
+    const cat = String(finding.category || "");
+    return cat === "cloud_scan_error" || cat === "web_scan_error" || cat.endsWith("_error");
   }
 
   async function apiJson(url, options = {}) {
@@ -93,7 +101,7 @@
 
     const items = [];
     for (const f of findings || []) {
-      if (f.severity === "info") continue;
+      if (f.severity === "info" || isErrorFinding(f)) continue;
       const chains = Array.from(new Set(chainMap[f.id] || [])).sort();
       const baseWeight = SEVERITY_WEIGHTS[f.severity] || 0;
       const chainWeight = chains.reduce((acc, cid) => acc + (chainBoosts[cid] || 0), 0);
@@ -101,7 +109,6 @@
         finding_id: f.id,
         title: f.title,
         severity: f.severity,
-        resource: f.resource,
         remediation: f.remediation,
         breaks_chains: chains,
         impact: baseWeight + chainWeight,
@@ -110,33 +117,6 @@
 
     items.sort((a, b) => b.impact - a.impact || a.finding_id.localeCompare(b.finding_id));
     return items.map((item, idx) => ({ ...item, priority: idx + 1 }));
-  }
-
-  function renderKpis(scan) {
-    if (!scan) return;
-    const findings = scan.findings || [];
-    const cloudCount = findings.filter((f) => f.source === "cloud").length;
-    const webCount = findings.filter((f) => f.source === "web").length;
-    const chains = scan.attack_chains || [];
-
-    els.kpiScore.textContent = Number(scan.risk_score).toFixed(1);
-    els.kpiSeverity.className = `badge sev-${scan.severity}`;
-    els.kpiSeverity.textContent = scan.severity;
-    els.kpiFindings.textContent = `${cloudCount} / ${webCount}`;
-    els.kpiChains.textContent = String(chains.length);
-    els.activeScanId.textContent = `${scan.scan_id} • ${new Date(scan.created_at).toISOString()}`;
-    els.downloadReportBtn.disabled = false;
-
-    // Score delta vs previous scan in history
-    const idx = state.history.findIndex((h) => h.scan_id === scan.scan_id);
-    if (idx !== -1 && idx + 1 < state.history.length) {
-      const prev = state.history[idx + 1];
-      const delta = Number((scan.risk_score - prev.risk_score).toFixed(2));
-      renderDeltaBadge(delta);
-    } else {
-      els.kpiDelta.className = "badge delta-flat";
-      els.kpiDelta.textContent = "--";
-    }
   }
 
   function renderDeltaBadge(delta) {
@@ -152,14 +132,36 @@
     }
   }
 
+  function renderKpis(scan) {
+    if (!scan) return;
+    const chains = scan.attack_chains || [];
+
+    els.kpiScore.textContent = Number(scan.risk_score).toFixed(1);
+    els.kpiSeverity.className = `badge sev-${scan.severity}`;
+    els.kpiSeverity.textContent = scan.severity;
+    els.kpiChains.textContent = String(chains.length);
+    els.activeScanId.textContent = scan.scan_id;
+    els.downloadReportBtn.disabled = false;
+
+    const idx = state.history.findIndex((h) => h.scan_id === scan.scan_id);
+    if (idx !== -1 && idx + 1 < state.history.length) {
+      const prev = state.history[idx + 1];
+      const delta = Number((scan.risk_score - prev.risk_score).toFixed(2));
+      renderDeltaBadge(delta);
+    } else {
+      els.kpiDelta.className = "badge delta-flat";
+      els.kpiDelta.textContent = "--";
+    }
+  }
+
   function chainHopsFor(chain) {
     if (chain.id === "chain-web-config-to-public-s3") {
-      return ["Web Endpoint", "Config/Bucket Leak", "Public S3 Bucket"];
+      return ["Web Endpoint", "Public S3 Bucket"];
     }
     if (chain.id === "chain-web-exposure-to-iam-escalation") {
-      return ["Web Exposure", "Env/CORS Context", "Wildcard IAM Role"];
+      return ["Web Exposure", "Wildcard IAM Role"];
     }
-    return ["Web Surface", "Correlation", "Cloud Resource"];
+    return ["Web Surface", "Cloud Resource"];
   }
 
   function renderChains(scan) {
@@ -175,48 +177,33 @@
     const findingById = new Map((scan.findings || []).map((f) => [f.id, f]));
 
     for (const chain of chains) {
-      const card = makeEl("div", "chain-card");
+      const card = makeEl("div", "item-card");
       const top = makeEl("div", "card-top");
       top.appendChild(makeEl("div", "card-title", chain.title));
 
       const meta = makeEl("div", "meta-row");
       meta.appendChild(severityBadge(chain.severity));
       meta.appendChild(
-        makeEl("span", "badge delta-flat", `conf ${Math.round((chain.confidence || 0) * 100)}%`)
+        makeEl("span", "badge delta-flat", `${Math.round((chain.confidence || 0) * 100)}%`)
       );
       top.appendChild(meta);
       card.appendChild(top);
 
-      // Multi-hop flow
       const flow = makeEl("div", "hop-flow");
-      const hops = chainHopsFor(chain);
-      hops.forEach((hop, i) => {
-        flow.appendChild(makeEl("span", "hop-node", hop));
-        if (i < hops.length - 1) flow.appendChild(makeEl("span", "hop-arrow", "->"));
-      });
+      const [sourceHop, targetHop] = chainHopsFor(chain);
+      flow.appendChild(makeEl("span", "hop-node", sourceHop));
+      flow.appendChild(makeEl("span", "hop-arrow", "→"));
+      flow.appendChild(makeEl("span", "hop-node", targetHop));
       card.appendChild(flow);
 
-      card.appendChild(makeEl("div", null, chain.description));
-
-      if (chain.steps && chain.steps.length) {
-        const ol = makeEl("ol", "steps-list");
-        for (const step of chain.steps) {
-          ol.appendChild(makeEl("li", null, step));
-        }
-        card.appendChild(ol);
-      }
+      card.appendChild(makeEl("div", "status-line", chain.description));
 
       const remediations = (chain.related_finding_ids || [])
         .map((fid) => findingById.get(fid))
         .filter(Boolean)
         .map((f) => f.remediation);
       if (remediations.length) {
-        const remBox = makeEl(
-          "div",
-          "mono-box",
-          `Break chain: ${remediations[0]}`
-        );
-        card.appendChild(remBox);
+        card.appendChild(makeEl("div", "mono-box", `Fix: ${remediations[0]}`));
       }
 
       els.chainsContainer.appendChild(card);
@@ -226,20 +213,36 @@
   function renderFindings(scan) {
     clearEl(els.findingsContainer);
     const all = (scan && scan.findings) || [];
-    const filtered =
+    const bySource =
       state.findingFilter === "all"
         ? all
         : all.filter((f) => f.source === state.findingFilter);
 
-    if (!filtered.length) {
+    const errorItems = bySource.filter(isErrorFinding);
+    const regularItems = bySource.filter((f) => !isErrorFinding(f));
+
+    if (errorItems.length > 0) {
+      els.errorsToggleBtn.classList.remove("hidden");
+      els.errorsToggleBtn.textContent = state.showErrors
+        ? `Hide Errors (${errorItems.length})`
+        : `Errors (${errorItems.length})`;
+    } else {
+      els.errorsToggleBtn.classList.add("hidden");
+      state.showErrors = false;
+    }
+
+    const visible = state.showErrors ? regularItems.concat(errorItems) : regularItems;
+    if (!visible.length) {
       els.findingsContainer.className = "empty";
-      els.findingsContainer.textContent = "No findings match the current filter.";
+      els.findingsContainer.textContent = errorItems.length
+        ? `No findings shown (${errorItems.length} probe errors collapsed).`
+        : "No findings match the current filter.";
       return;
     }
     els.findingsContainer.className = "";
 
-    for (const f of filtered) {
-      const card = makeEl("div", "finding-card");
+    for (const f of visible) {
+      const card = makeEl("div", "item-card");
       const top = makeEl("div", "card-top");
       top.appendChild(makeEl("div", "card-title", f.title));
 
@@ -249,9 +252,7 @@
       top.appendChild(meta);
       card.appendChild(top);
 
-      card.appendChild(
-        makeEl("div", "status-line", `${f.category} • ${f.resource}`)
-      );
+      card.appendChild(makeEl("div", "status-line", `${f.category} • ${f.resource}`));
       if (f.evidence) {
         card.appendChild(makeEl("div", "mono-box", f.evidence));
       }
@@ -270,11 +271,9 @@
     els.playbookContainer.className = "";
 
     for (const item of items) {
-      const row = makeEl("div", "playbook-item");
+      const row = makeEl("div", "item-card");
       const top = makeEl("div", "card-top");
-      top.appendChild(
-        makeEl("div", "card-title", `#${item.priority} ${item.title}`)
-      );
+      top.appendChild(makeEl("div", "card-title", `#${item.priority} ${item.title}`));
 
       const right = makeEl("div", "meta-row");
       right.appendChild(severityBadge(item.severity));
@@ -379,7 +378,7 @@
 
   function renderDelta(delta) {
     els.deltaPanel.classList.remove("hidden");
-    els.deltaIds.textContent = `${delta.baseline_scan_id} -> ${delta.target_scan_id}`;
+    els.deltaIds.textContent = `${delta.baseline_scan_id} → ${delta.target_scan_id}`;
     els.deltaSummary.textContent = delta.summary;
     renderDeltaBadge(delta.risk_score_delta);
 
@@ -387,10 +386,10 @@
     const newNames = (delta.new_findings || []).map((f) => f.id);
     const brokenChains = (delta.resolved_attack_chains || []).map((c) => c.id);
     const lines = [
-      `Baseline Score: ${delta.baseline_risk_score.toFixed(2)} | Target Score: ${delta.target_risk_score.toFixed(2)} | Delta: ${delta.risk_score_delta >= 0 ? "+" : ""}${delta.risk_score_delta.toFixed(2)}`,
+      `Baseline: ${delta.baseline_risk_score.toFixed(2)} | Target: ${delta.target_risk_score.toFixed(2)} | Delta: ${delta.risk_score_delta >= 0 ? "+" : ""}${delta.risk_score_delta.toFixed(2)}`,
       `Resolved Findings (${resolvedNames.length}): ${resolvedNames.join(", ") || "none"}`,
       `New Findings (${newNames.length}): ${newNames.join(", ") || "none"}`,
-      `Broken Attack Chains (${brokenChains.length}): ${brokenChains.join(", ") || "none"}`,
+      `Broken Chains (${brokenChains.length}): ${brokenChains.join(", ") || "none"}`,
     ];
     els.deltaDetails.textContent = lines.join("\n");
   }
@@ -423,7 +422,7 @@
 
   async function runScan() {
     els.runScanBtn.disabled = true;
-    setStatus("Running cloud + web scan...");
+    setStatus("Running scan...");
     try {
       const payload = {
         webapp_url: els.webappUrl.value.trim(),
@@ -437,7 +436,7 @@
       });
       await refreshHistory(false);
       renderScan(scan);
-      setStatus(`Scan complete: ${scan.scan_id}`);
+      setStatus(`Scan complete`);
     } catch (err) {
       setStatus(`Scan failed: ${err.message}`);
     } finally {
@@ -448,7 +447,7 @@
   async function remediateLab() {
     els.remediateBtn.disabled = true;
     const dryRun = els.dryRunToggle.checked;
-    setStatus(dryRun ? "Running remediation dry-run..." : "Remediating cloud lab...");
+    setStatus(dryRun ? "Running dry-run..." : "Remediating...");
     try {
       const payload = {
         bucket_name: els.bucketName.value.trim(),
@@ -472,7 +471,7 @@
   }
 
   async function compareScans(baseId, targetId) {
-    setStatus(`Comparing ${baseId} -> ${targetId}...`);
+    setStatus(`Comparing scans...`);
     try {
       const delta = await apiJson(
         `/api/scans/compare?base_id=${encodeURIComponent(baseId)}&target_id=${encodeURIComponent(targetId)}`
@@ -486,7 +485,24 @@
 
   els.runScanBtn.addEventListener("click", runScan);
   els.remediateBtn.addEventListener("click", remediateLab);
-  els.refreshHistoryBtn.addEventListener("click", () => refreshHistory(false));
+  els.refreshHistoryBtn.addEventListener("click", () => {
+    els.morePopover.classList.add("hidden");
+    els.moreBtn.setAttribute("aria-expanded", "false");
+    refreshHistory(false);
+  });
+
+  els.moreBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isHidden = els.morePopover.classList.toggle("hidden");
+    els.moreBtn.setAttribute("aria-expanded", String(!isHidden));
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!els.morePopover.contains(e.target) && e.target !== els.moreBtn) {
+      els.morePopover.classList.add("hidden");
+      els.moreBtn.setAttribute("aria-expanded", "false");
+    }
+  });
 
   els.compareLatestBtn.addEventListener("click", () => {
     if (state.history.length < 2) {
@@ -499,7 +515,6 @@
   els.compareSelectedBtn.addEventListener("click", () => {
     const ids = Array.from(state.selectedForCompare);
     if (ids.length !== 2) return;
-    // Order older -> newer based on history order (newest first)
     const idxA = state.history.findIndex((h) => h.scan_id === ids[0]);
     const idxB = state.history.findIndex((h) => h.scan_id === ids[1]);
     const [baseId, targetId] = idxA > idxB ? [ids[0], ids[1]] : [ids[1], ids[0]];
@@ -509,6 +524,11 @@
   els.downloadReportBtn.addEventListener("click", () => {
     if (!state.currentScan) return;
     window.location.href = `/api/scans/${encodeURIComponent(state.currentScan.scan_id)}/report.md`;
+  });
+
+  els.errorsToggleBtn.addEventListener("click", () => {
+    state.showErrors = !state.showErrors;
+    renderFindings(state.currentScan);
   });
 
   document.querySelectorAll(".filter-btn").forEach((btn) => {
