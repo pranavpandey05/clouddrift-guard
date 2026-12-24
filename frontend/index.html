@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudDrift Guard</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --surface: #111821;
+      --surface-2: #161f2b;
+      --border: #1f2b3a;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-dim: rgba(56, 189, 248, 0.14);
+      --crit: #ef4444;
+      --high: #f97316;
+      --med: #eab308;
+      --low: #3b82f6;
+      --info: #64748b;
+      --ok: #22c55e;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .brand span {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .status-line {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    label.field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    input[type="text"] {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12.5px;
+      padding: 8px 10px;
+      outline: none;
+    }
+    input[type="text"]:focus {
+      border-color: var(--accent);
+    }
+
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    button {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover:not(:disabled) {
+      border-color: #334155;
+      background: #1b2635;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    button.primary {
+      background: var(--accent-dim);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: #7dd3fc;
+    }
+    button.primary:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.22);
+    }
+    button.warn {
+      border-color: rgba(249, 115, 22, 0.4);
+      color: #fdba74;
+    }
+    button.sm {
+      padding: 4px 8px;
+      font-size: 11.5px;
+    }
+
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-right: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .kpi-value {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border: 1px solid transparent;
+    }
+    .sev-critical { color: #fca5a5; background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.35); }
+    .sev-high { color: #fdba74; background: rgba(249, 115, 22, 0.14); border-color: rgba(249, 115, 22, 0.35); }
+    .sev-medium { color: #fde047; background: rgba(234, 179, 8, 0.14); border-color: rgba(234, 179, 8, 0.35); }
+    .sev-low { color: #93c5fd; background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.35); }
+    .sev-info { color: #cbd5e1; background: rgba(100, 116, 139, 0.18); border-color: rgba(100, 116, 139, 0.35); }
+    .delta-down { color: #86efac; background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.35); }
+    .delta-up { color: #fca5a5; background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.35); }
+    .delta-flat { color: var(--muted); background: var(--surface-2); border-color: var(--border); }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .section-header h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    .chain-card, .finding-card, .playbook-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .chain-card:last-child, .finding-card:last-child, .playbook-item:last-child {
+      margin-bottom: 0;
+    }
+
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .card-title {
+      font-weight: 600;
+      font-size: 13.5px;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .hop-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin: 8px 0;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .hop-node {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 4px;
+      color: #cbd5e1;
+    }
+    .hop-arrow { color: var(--accent); }
+
+    .steps-list {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+
+    .mono-box {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 6px 8px;
+      margin-top: 6px;
+      color: #cbd5e1;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 16px;
+    }
+
+    .filter-tabs {
+      display: inline-flex;
+      gap: 4px;
+    }
+    .filter-tabs button.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-dim);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    tr.history-row {
+      cursor: pointer;
+    }
+    tr.history-row:hover {
+      background: var(--surface-2);
+    }
+    tr.history-row.active {
+      background: var(--accent-dim);
+    }
+
+    .empty {
+      color: var(--muted);
+      font-size: 12.5px;
+      padding: 8px 0;
+    }
+
+    .hidden { display: none; }
+
+    @media (max-width: 960px) {
+      .controls-grid, .kpi-strip, .two-col {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>CloudDrift Guard</h1>
+        <span>web-to-cloud posture correlator</span>
+      </div>
+      <div id="statusLine" class="status-line">Ready</div>
+    </header>
+
+    <section class="panel">
+      <div class="controls-grid">
+        <label class="field">
+          Web App URL
+          <input id="webappUrl" type="text" value="http://localhost:8001" />
+        </label>
+        <label class="field">
+          S3 Bucket Name
+          <input id="bucketName" type="text" value="company-backups-dev" />
+        </label>
+        <label class="field">
+          IAM Role Name
+          <input id="roleName" type="text" value="dev-backup-role" />
+        </label>
+      </div>
+      <div class="action-bar">
+        <button id="runScanBtn" class="primary">Run Scan</button>
+        <button id="remediateBtn" class="warn">Remediate Cloud Lab</button>
+        <label class="toggle">
+          <input id="dryRunToggle" type="checkbox" />
+          Dry Run
+        </label>
+        <button id="compareLatestBtn">Compare Latest Two</button>
+        <button id="downloadReportBtn" disabled>Download Report</button>
+        <button id="refreshHistoryBtn">Refresh History</button>
+      </div>
+      <div id="remediateOutput" class="mono-box hidden"></div>
+    </section>
+
+    <section class="kpi-strip">
+      <div class="kpi">
+        <div class="kpi-label">Risk Score</div>
+        <div class="kpi-value"><span id="kpiScore">--</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Severity</div>
+        <div class="kpi-value"><span id="kpiSeverity" class="badge sev-info">--</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Score Delta</div>
+        <div class="kpi-value"><span id="kpiDelta" class="badge delta-flat">--</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Findings (Cloud / Web)</div>
+        <div class="kpi-value" id="kpiFindings">0 / 0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Attack Chains</div>
+        <div class="kpi-value" id="kpiChains">0</div>
+      </div>
+    </section>
+
+    <section id="deltaPanel" class="panel hidden">
+      <div class="section-header">
+        <h2>Scan Delta Comparison</h2>
+        <span id="deltaIds" class="status-line"></span>
+      </div>
+      <div id="deltaSummary" style="margin-bottom: 10px;"></div>
+      <div id="deltaDetails" class="mono-box"></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-header">
+        <h2>Correlated Attack Chains</h2>
+        <span id="activeScanId" class="status-line"></span>
+      </div>
+      <div id="chainsContainer" class="empty">Run a scan or select one from history.</div>
+    </section>
+
+    <div class="two-col">
+      <section class="panel">
+        <div class="section-header">
+          <h2>Findings</h2>
+          <div class="filter-tabs">
+            <button class="filter-btn active" data-filter="all">All</button>
+            <button class="filter-btn" data-filter="cloud">Cloud</button>
+            <button class="filter-btn" data-filter="web">Web</button>
+          </div>
+        </div>
+        <div id="findingsContainer" class="empty">No findings loaded.</div>
+      </section>
+
+      <section class="panel">
+        <div class="section-header">
+          <h2>Prioritized Remediation Playbook</h2>
+        </div>
+        <div id="playbookContainer" class="empty">No remediation items loaded.</div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="section-header">
+        <h2>Scan History</h2>
+        <button id="compareSelectedBtn" class="sm" disabled>Compare Selected (0/2)</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 36px;">Cmp</th>
+            <th>Scan ID</th>
+            <th>Timestamp (UTC)</th>
+            <th>Target</th>
+            <th>Score</th>
+            <th>Severity</th>
+            <th>Findings</th>
+            <th>Chains</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr><td colspan="8" class="empty">No scans recorded yet.</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

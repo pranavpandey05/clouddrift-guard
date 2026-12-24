@@ -1,0 +1,22 @@
+services:
+  localstack:
+    image: localstack/localstack:3.8
+    container_name: clouddrift-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=s3,iam
+      - AWS_DEFAULT_REGION=us-east-1
+      - EDGE_PORT=4566
+
+  sample_webapp:
+    build:
+      context: ./sample_webapp
+      dockerfile: Dockerfile
+    container_name: clouddrift-sample-webapp
+    ports:
+      - "8001:8001"
+    environment:
+      - BUCKET_URL=http://localhost:4566/company-backups-dev/backup-2026-12.tar.gz
+    depends_on:
+      - localstack
