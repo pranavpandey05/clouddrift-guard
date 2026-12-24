@@ -29,12 +29,14 @@
       font-size: 14px;
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
 
     .container {
       max-width: 1120px;
       margin: 0 auto;
       padding: 28px 24px 64px;
+      overflow-x: hidden;
     }
 
     header {
@@ -70,11 +72,16 @@
       font-family: var(--mono);
       font-size: 11.5px;
       color: var(--muted);
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     .status-line {
       font-size: 12.5px;
       color: var(--muted);
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     .neo-card {
@@ -83,12 +90,18 @@
       box-shadow: var(--shadow-out);
       padding: 20px 22px;
       margin-bottom: 22px;
+      min-width: 0;
     }
 
-    .toolbar-row {
+    .toolbar-stack {
       display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .toolbar-inputs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 14px;
     }
 
@@ -96,8 +109,7 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
-      flex: 1 1 180px;
-      min-width: 155px;
+      min-width: 0;
       font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
@@ -126,6 +138,10 @@
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
+      min-width: 0;
+    }
+    .toolbar-actions > * {
+      min-width: 0;
     }
 
     button {
@@ -223,6 +239,7 @@
       border-radius: 14px;
       box-shadow: var(--shadow-out);
       padding: 16px 18px;
+      min-width: 0;
     }
     .kpi-label {
       font-size: 11px;
@@ -239,6 +256,11 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .kpi-value .badge {
+      white-space: nowrap;
     }
 
     .badge {
@@ -314,6 +336,7 @@
       box-shadow: var(--shadow-out-sm);
       padding: 14px 16px;
       margin-bottom: 12px;
+      min-width: 0;
     }
     .item-card:last-child {
       margin-bottom: 0;
@@ -325,17 +348,22 @@
       align-items: flex-start;
       gap: 10px;
       margin-bottom: 6px;
+      flex-wrap: wrap;
     }
     .card-title {
       font-size: 13.5px;
       font-weight: 600;
       color: var(--text);
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .meta-row {
       display: flex;
       align-items: center;
       gap: 6px;
-      flex-shrink: 0;
+      flex-wrap: wrap;
+      min-width: 0;
     }
 
     .hop-flow {
@@ -344,6 +372,7 @@
       align-items: center;
       gap: 8px;
       margin: 8px 0;
+      min-width: 0;
     }
     .hop-node {
       background: var(--surface);
@@ -353,6 +382,9 @@
       font-family: var(--mono);
       font-size: 11.5px;
       color: var(--text);
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .hop-arrow {
       color: var(--accent);
@@ -387,6 +419,12 @@
     .filter-btn.active {
       box-shadow: var(--shadow-in);
       color: var(--accent);
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
     }
 
     table {
@@ -425,8 +463,35 @@
     .hidden { display: none !important; }
 
     @media (max-width: 900px) {
+      .toolbar-inputs { grid-template-columns: 1fr; }
       .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .exec-grid, .two-col { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 640px) {
+      .container {
+        padding: 16px 14px 48px;
+      }
+      header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+      }
+      header .toolbar-actions {
+        width: 100%;
+      }
+      #downloadReportBtn {
+        width: 100%;
+      }
+      .neo-card {
+        padding: 16px;
+      }
+      .kpi {
+        padding: 13px 14px;
+      }
+      .kpi-value {
+        font-size: 19px;
+      }
     }
   </style>
 </head>
@@ -444,19 +509,21 @@
     </header>
 
     <section class="neo-card">
-      <div class="toolbar-row">
-        <label class="field">
-          Web App URL
-          <input id="webappUrl" type="text" value="http://localhost:8001" />
-        </label>
-        <label class="field">
-          S3 Bucket
-          <input id="bucketName" type="text" value="company-backups-dev" />
-        </label>
-        <label class="field">
-          IAM Role
-          <input id="roleName" type="text" value="dev-backup-role" />
-        </label>
+      <div class="toolbar-stack">
+        <div class="toolbar-inputs">
+          <label class="field">
+            Web App URL
+            <input id="webappUrl" type="text" value="http://localhost:8001" />
+          </label>
+          <label class="field">
+            S3 Bucket
+            <input id="bucketName" type="text" value="company-backups-dev" />
+          </label>
+          <label class="field">
+            IAM Role
+            <input id="roleName" type="text" value="dev-backup-role" />
+          </label>
+        </div>
         <div class="toolbar-actions">
           <label id="demoModeLabel" class="neo-toggle">
             <input id="demoModeToggle" type="checkbox" />
@@ -543,23 +610,25 @@
         <h2>Scan History</h2>
         <button id="compareSelectedBtn" class="sm" disabled>Compare Selected (0/2)</button>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th style="width: 36px;">Cmp</th>
-            <th>Scan ID</th>
-            <th>Timestamp (UTC)</th>
-            <th>Target</th>
-            <th>Score</th>
-            <th>Severity</th>
-            <th>Findings</th>
-            <th>Chains</th>
-          </tr>
-        </thead>
-        <tbody id="historyBody">
-          <tr><td colspan="8" class="empty">No scans recorded yet.</td></tr>
-        </tbody>
-      </table>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 36px;">Cmp</th>
+              <th>Scan ID</th>
+              <th>Timestamp (UTC)</th>
+              <th>Target</th>
+              <th>Score</th>
+              <th>Severity</th>
+              <th>Findings</th>
+              <th>Chains</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="8" class="empty">No scans recorded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </div>
 
