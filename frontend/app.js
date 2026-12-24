@@ -17,6 +17,7 @@
     findingFilter: "all",
     showErrors: false,
     showAllPlaybook: false,
+    preRemediationScanId: null,
   };
 
   const els = {
@@ -36,14 +37,10 @@
     dryRunToggle: document.getElementById("dryRunToggle"),
     refreshHistoryBtn: document.getElementById("refreshHistoryBtn"),
     errorsToggleBtn: document.getElementById("errorsToggleBtn"),
-    remediateOutput: document.getElementById("remediateOutput"),
     kpiScore: document.getElementById("kpiScore"),
     kpiSeverity: document.getElementById("kpiSeverity"),
     kpiDelta: document.getElementById("kpiDelta"),
     kpiChains: document.getElementById("kpiChains"),
-    execScanId: document.getElementById("execScanId"),
-    execTarget: document.getElementById("execTarget"),
-    execTime: document.getElementById("execTime"),
     chainsContainer: document.getElementById("chainsContainer"),
     findingsContainer: document.getElementById("findingsContainer"),
     playbookContainer: document.getElementById("playbookContainer"),
@@ -230,10 +227,6 @@
     els.activeScanId.textContent = scan.scan_id;
     els.downloadReportBtn.disabled = false;
 
-    els.execScanId.textContent = scan.scan_id;
-    els.execTarget.textContent = `${scan.webapp_url} | ${scan.bucket_name}`;
-    els.execTime.textContent = new Date(scan.created_at).toISOString();
-
     const idx = state.history.findIndex((h) => h.scan_id === scan.scan_id);
     if (idx !== -1 && idx + 1 < state.history.length) {
       const prev = state.history[idx + 1];
@@ -282,19 +275,15 @@
 
       const flow = makeEl("div", "hop-flow");
       const [sourceHop, targetHop] = chainHopsFor(chain);
-      flow.appendChild(makeEl("span", "hop-node", sourceHop));
-      flow.appendChild(makeEl("span", "hop-arrow", "→"));
-      flow.appendChild(makeEl("span", "hop-node", targetHop));
+      flow.appendChild(makeEl("span", "hop-node", `${sourceHop} → ${targetHop}`));
       card.appendChild(flow);
-
-      card.appendChild(makeEl("div", "status-line", chain.description));
 
       const remediations = (chain.related_finding_ids || [])
         .map((fid) => findingById.get(fid))
         .filter(Boolean)
         .map((f) => f.remediation);
       if (remediations.length) {
-        card.appendChild(makeEl("div", "mono-box", `Fix: ${remediations[0]}`));
+        card.appendChild(makeEl("div", "status-line", `Fix: ${remediations[0]}`));
       }
 
       els.chainsContainer.appendChild(card);
@@ -498,7 +487,7 @@
       els.verificationStatus.textContent = "Verified Improved";
     } else if (delta.risk_score_delta > 0) {
       els.verificationStatus.className = "badge delta-up";
-      els.verificationStatus.textContent = "Regression";
+      els.verificationStatus.textContent = "Risk Increased";
     } else {
       els.verificationStatus.className = "badge delta-flat";
       els.verificationStatus.textContent = "No Change";
@@ -558,8 +547,10 @@
       });
       await refreshHistory();
       renderScan(scan);
-      if (state.history.length >= 2) {
-        await compareScans(state.history[1].scan_id, state.history[0].scan_id);
+      if (state.preRemediationScanId) {
+        const baseId = state.preRemediationScanId;
+        state.preRemediationScanId = null;
+        await compareScans(baseId, scan.scan_id);
       }
       setStatus("Scan complete");
     } catch (err) {
@@ -580,14 +571,14 @@
         dry_run: dryRun,
         demo_mode: Boolean(els.demoModeToggle && els.demoModeToggle.checked),
       };
-      const res = await apiJson("/api/remediate", {
+      await apiJson("/api/remediate", {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      const lines = res.planned_actions || res.actions_taken || [];
-      els.remediateOutput.textContent = `${dryRun ? "[DRY RUN] " : ""}${lines.join("\n")}`;
-      els.remediateOutput.classList.remove("hidden");
-      setStatus(dryRun ? "Dry run complete" : "Remediation applied");
+      if (!dryRun && state.currentScan) {
+        state.preRemediationScanId = state.currentScan.scan_id;
+      }
+      setStatus(dryRun ? "Dry run complete" : "Remediated");
     } catch (err) {
       setStatus(`Remediation failed: ${err.message}`);
     } finally {
