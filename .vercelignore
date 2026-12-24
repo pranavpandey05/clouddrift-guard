@@ -1,0 +1,8 @@
+lab/
+tests/
+scripts/
+artifacts/
+deploy/
+backend/.venv/
+__pycache__/
+*.db
