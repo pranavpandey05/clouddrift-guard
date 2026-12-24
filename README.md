@@ -77,7 +77,7 @@ python scripts/benchmark_scan.py --url http://localhost:8000
 
 ## Live Web App Deployment (Render)
 
-CloudDrift Guard can be deployed as a single Python web service on Render using [`render.yaml`](render.yaml):
+CloudDrift Guard can be deployed as a single Python web service on Render using [`deploy/render.yaml`](deploy/render.yaml):
 
 - **Service root**: `backend/`
 - **Build command**: `pip install -r requirements.txt`
@@ -86,7 +86,7 @@ CloudDrift Guard can be deployed as a single Python web service on Render using 
 The FastAPI backend serves the dashboard at `/` and static assets at `/static`. On non-localhost domains, **Demo Mode (Simulated Cloud Lab)** is automatically enabled in the UI (`demo_mode=True`) so visitors can run the full scan -> dry-run/remediate -> re-scan -> compare workflow without LocalStack or Docker.
 
 1. Push the repository to GitHub.
-2. In the Render dashboard, select **New +** -> **Blueprint** (or **Web Service**) and connect the repository; Render will auto-detect `render.yaml`.
+2. In the Render dashboard, select **New +** -> **Blueprint** (or **Web Service**) and connect the repository using `deploy/render.yaml`.
 
 ## API Summary
 
