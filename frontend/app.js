@@ -651,7 +651,7 @@
 
   els.downloadReportBtn.addEventListener("click", () => {
     if (!state.currentScan) return;
-    window.location.href = `/api/scans/${encodeURIComponent(state.currentScan.scan_id)}/report.md`;
+    window.location.href = `/api/scans/${encodeURIComponent(state.currentScan.scan_id)}/report.pdf`;
   });
 
   els.playbookToggleBtn.addEventListener("click", () => {

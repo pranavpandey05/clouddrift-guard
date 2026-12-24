@@ -458,6 +458,15 @@ def test_offline_scan_remediate_compare_flow(tmp_path: Path):
                 "chain-web-config-to-public-s3",
                 "chain-web-exposure-to-iam-escalation",
             }
+
+            pdf_resp = client.get(f"/api/scans/{after_data['scan_id']}/report.pdf")
+            assert pdf_resp.status_code == 200
+            assert pdf_resp.headers["content-type"].startswith("application/pdf")
+            assert (
+                f'clouddrift-audit-{after_data["scan_id"]}.pdf'
+                in pdf_resp.headers["content-disposition"]
+            )
+            assert pdf_resp.content.startswith(b"%PDF")
     finally:
         app.dependency_overrides.clear()
         test_engine.dispose()
@@ -556,6 +565,15 @@ def test_demo_mode_scan_remediate_compare_flow(tmp_path: Path):
                 "chain-web-config-to-public-s3",
                 "chain-web-exposure-to-iam-escalation",
             }
+
+            pdf_resp = client.get(f"/api/scans/{after_data['scan_id']}/report.pdf")
+            assert pdf_resp.status_code == 200
+            assert pdf_resp.headers["content-type"].startswith("application/pdf")
+            assert (
+                f'clouddrift-audit-{after_data["scan_id"]}.pdf'
+                in pdf_resp.headers["content-disposition"]
+            )
+            assert pdf_resp.content.startswith(b"%PDF")
     finally:
         app_main._demo_lab_state["remediated"] = False
         app.dependency_overrides.clear()

@@ -30,6 +30,7 @@ from app.models import (
     SeverityLevel,
 )
 from app.reports.generator import generate_markdown_report
+from app.reports.pdf_generator import generate_pdf_report
 from app.scanners.cloud_scanner import CloudScanner
 from app.scanners.web_scanner import WebScanner
 
@@ -244,6 +245,8 @@ def run_scan(request: ScanRequest, db: Session = Depends(get_db)) -> ScanRespons
     summary_payload = {
         "findings": [f.model_dump(mode="json") for f in all_findings],
         "attack_chains": [c.model_dump(mode="json") for c in attack_chains],
+        "demo_mode": request.demo_mode,
+        "role_name": request.role_name,
     }
 
     record = ScanRecord(
@@ -333,6 +336,56 @@ def download_scan_report(scan_id: str, db: Session = Depends(get_db)) -> Respons
         media_type="text/markdown",
         headers={
             "Content-Disposition": f'attachment; filename="clouddrift-report-{scan_id}.md"'
+        },
+    )
+
+
+@app.get("/api/scans/{scan_id}/report.pdf")
+def download_scan_pdf_report(scan_id: str, db: Session = Depends(get_db)) -> Response:
+    """Download an executive-ready PDF audit report for a scan."""
+    record = db.query(ScanRecord).filter(ScanRecord.scan_id == scan_id).first()
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Scan '{scan_id}' not found")
+
+    payload = json.loads(record.summary_json)
+    findings = [Finding.model_validate(item) for item in payload.get("findings", [])]
+    attack_chains = [
+        AttackChain.model_validate(item) for item in payload.get("attack_chains", [])
+    ]
+    cloud_findings = [f for f in findings if f.source == "cloud"]
+    web_findings = [f for f in findings if f.source == "web"]
+
+    prev_record = (
+        db.query(ScanRecord)
+        .filter(ScanRecord.id < record.id)
+        .order_by(ScanRecord.id.desc())
+        .first()
+    )
+    score_delta = (
+        round(record.risk_score - prev_record.risk_score, 2)
+        if prev_record is not None
+        else None
+    )
+
+    pdf_bytes = generate_pdf_report(
+        scan_id=record.scan_id,
+        created_at=record.created_at,
+        webapp_url=record.webapp_url,
+        bucket_name=record.bucket_name,
+        role_name=payload.get("role_name", settings.default_role_name),
+        demo_mode=bool(payload.get("demo_mode", False)),
+        risk_score=record.risk_score,
+        severity=SeverityLevel(record.severity),
+        cloud_findings=cloud_findings,
+        web_findings=web_findings,
+        attack_chains=attack_chains,
+        score_delta=score_delta,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="clouddrift-audit-{scan_id}.pdf"'
         },
     )
 
