@@ -6,21 +6,15 @@
   <title>CloudDrift Guard</title>
   <style>
     :root {
-      --bg: #F8FAFC;
-      --surface: #FFFFFF;
-      --surface-subtle: #F1F5F9;
-      --border: #E2E8F0;
+      --bg: #E8ECF2;
+      --surface: #E8ECF2;
+      --shadow-out: 6px 6px 14px #CFD6E0, -6px -6px 14px #FFFFFF;
+      --shadow-out-sm: 4px 4px 9px #CFD6E0, -4px -4px 9px #FFFFFF;
+      --shadow-in: inset 3px 3px 7px #CFD6E0, inset -3px -3px 7px #FFFFFF;
       --text: #0F172A;
       --muted: #475569;
       --accent: #2563EB;
       --accent-hover: #1D4ED8;
-      --accent-soft: #EFF6FF;
-      --crit: #DC2626;
-      --high: #EA580C;
-      --med: #CA8A04;
-      --low: #2563EB;
-      --info: #64748B;
-      --ok: #16A34A;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -33,14 +27,14 @@
       color: var(--text);
       font-family: var(--sans);
       font-size: 14px;
-      line-height: 1.5;
+      line-height: 1.55;
       -webkit-font-smoothing: antialiased;
     }
 
     .container {
       max-width: 1120px;
       margin: 0 auto;
-      padding: 24px 24px 56px;
+      padding: 28px 24px 64px;
     }
 
     header {
@@ -48,9 +42,8 @@
       justify-content: space-between;
       align-items: center;
       gap: 16px;
-      padding-bottom: 18px;
-      margin-bottom: 20px;
-      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+      flex-wrap: wrap;
     }
 
     .brand {
@@ -61,104 +54,99 @@
     }
     .brand h1 {
       margin: 0;
-      font-size: 18px;
-      font-weight: 600;
+      font-size: 20px;
+      font-weight: 700;
       letter-spacing: -0.02em;
       color: var(--text);
     }
 
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .status-line {
-      font-size: 12px;
-      color: var(--muted);
-    }
-
-    .scan-badge {
+    .pill {
       display: inline-flex;
       align-items: center;
-      padding: 2px 8px;
+      padding: 4px 11px;
       border-radius: 999px;
-      border: 1px solid var(--border);
       background: var(--surface);
+      box-shadow: var(--shadow-in);
       font-family: var(--mono);
       font-size: 11.5px;
       color: var(--muted);
     }
 
-    .panel {
+    .status-line {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .neo-card {
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px 20px;
-      margin-bottom: 18px;
+      border-radius: 16px;
+      box-shadow: var(--shadow-out);
+      padding: 20px 22px;
+      margin-bottom: 22px;
     }
 
     .toolbar-row {
       display: flex;
       flex-wrap: wrap;
       align-items: flex-end;
-      gap: 10px;
+      gap: 14px;
     }
 
     .field {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      flex: 1 1 170px;
-      min-width: 150px;
+      gap: 6px;
+      flex: 1 1 180px;
+      min-width: 155px;
       font-size: 11px;
-      font-weight: 500;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
       color: var(--muted);
     }
 
     input[type="text"] {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 7px;
+      background: var(--surface);
+      border: none;
+      border-radius: 10px;
+      box-shadow: var(--shadow-in);
       color: var(--text);
       font-family: var(--mono);
       font-size: 12.5px;
-      padding: 7px 10px;
+      padding: 9px 12px;
       outline: none;
       width: 100%;
-      transition: border-color 0.15s;
     }
     input[type="text"]:focus {
-      border-color: var(--accent);
-      background: var(--surface);
+      box-shadow: var(--shadow-in), 0 0 0 2px rgba(37, 99, 235, 0.25);
     }
 
     .toolbar-actions {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       flex-wrap: wrap;
     }
 
     button {
       background: var(--surface);
-      border: 1px solid var(--border);
+      border: none;
+      border-radius: 10px;
+      box-shadow: var(--shadow-out-sm);
       color: var(--text);
-      border-radius: 7px;
-      padding: 7px 13px;
+      padding: 9px 15px;
       font-family: var(--sans);
       font-size: 13px;
-      font-weight: 500;
+      font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
+      transition: box-shadow 0.15s, transform 0.1s, color 0.15s;
       white-space: nowrap;
     }
     button:hover:not(:disabled) {
-      background: var(--surface-subtle);
-      border-color: #CBD5E1;
+      color: var(--accent);
+    }
+    button:active:not(:disabled) {
+      box-shadow: var(--shadow-in);
     }
     button:disabled {
       opacity: 0.45;
@@ -166,29 +154,38 @@
     }
     button.primary {
       background: var(--accent);
-      border-color: var(--accent);
       color: #FFFFFF;
+      box-shadow: 4px 4px 10px rgba(37, 99, 235, 0.35), -3px -3px 8px #FFFFFF;
     }
     button.primary:hover:not(:disabled) {
       background: var(--accent-hover);
-      border-color: var(--accent-hover);
+      color: #FFFFFF;
     }
     button.sm {
-      padding: 4px 9px;
+      padding: 5px 10px;
       font-size: 12px;
+      border-radius: 8px;
     }
 
-    .toggle {
+    .neo-toggle {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--surface);
+      box-shadow: var(--shadow-out-sm);
       font-size: 13px;
+      font-weight: 500;
       color: var(--muted);
       cursor: pointer;
       user-select: none;
-      padding: 0 4px;
     }
-    .toggle input[type="checkbox"] {
+    .neo-toggle.is-checked {
+      box-shadow: var(--shadow-in);
+      color: var(--accent);
+    }
+    .neo-toggle input[type="checkbox"] {
       accent-color: var(--accent);
       cursor: pointer;
     }
@@ -199,14 +196,13 @@
     .more-popover {
       position: absolute;
       right: 0;
-      top: calc(100% + 6px);
-      min-width: 190px;
+      top: calc(100% + 10px);
+      min-width: 210px;
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
-      z-index: 20;
+      border-radius: 14px;
+      box-shadow: var(--shadow-out);
+      padding: 12px;
+      z-index: 30;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -219,26 +215,26 @@
     .kpi-strip {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 14px;
-      margin-bottom: 18px;
+      gap: 16px;
+      margin-bottom: 22px;
     }
     .kpi {
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px 16px;
+      border-radius: 14px;
+      box-shadow: var(--shadow-out);
+      padding: 16px 18px;
     }
     .kpi-label {
-      font-size: 11.5px;
-      font-weight: 500;
+      font-size: 11px;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
       color: var(--muted);
       margin-bottom: 6px;
     }
     .kpi-value {
       font-size: 22px;
-      font-weight: 600;
+      font-weight: 700;
       color: var(--text);
       display: flex;
       align-items: center;
@@ -248,22 +244,21 @@
     .badge {
       display: inline-flex;
       align-items: center;
-      padding: 2px 8px;
+      padding: 3px 10px;
       border-radius: 999px;
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
-      border: 1px solid transparent;
+      letter-spacing: 0.04em;
     }
-    .sev-critical { color: #B91C1C; background: #FEF2F2; border-color: #FECACA; }
-    .sev-high { color: #C2410C; background: #FFF7ED; border-color: #FED7AA; }
-    .sev-medium { color: #A16207; background: #FEFCE8; border-color: #FEF08A; }
-    .sev-low { color: #1D4ED8; background: #EFF6FF; border-color: #BFDBFE; }
-    .sev-info { color: #475569; background: #F1F5F9; border-color: #E2E8F0; }
-    .delta-down { color: #15803D; background: #F0FDF4; border-color: #BBF7D0; }
-    .delta-up { color: #B91C1C; background: #FEF2F2; border-color: #FECACA; }
-    .delta-flat { color: var(--muted); background: var(--surface-subtle); border-color: var(--border); }
+    .sev-critical { color: #B91C1C; background: #FEE2E2; }
+    .sev-high { color: #C2410C; background: #FFEDD5; }
+    .sev-medium { color: #A16207; background: #FEF9C3; }
+    .sev-low { color: #1D4ED8; background: #DBEAFE; }
+    .sev-info { color: #475569; background: #DCE3EC; }
+    .delta-down { color: #15803D; background: #DCFCE7; }
+    .delta-up { color: #B91C1C; background: #FEE2E2; }
+    .delta-flat { color: var(--muted); background: #DCE3EC; }
 
     .section-header {
       display: flex;
@@ -275,23 +270,50 @@
     }
     .section-header h2 {
       margin: 0;
-      font-size: 14px;
-      font-weight: 600;
+      font-size: 15px;
+      font-weight: 700;
       color: var(--text);
+      letter-spacing: -0.01em;
+    }
+
+    .exec-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .exec-item {
+      background: var(--surface);
+      border-radius: 10px;
+      box-shadow: var(--shadow-in);
+      padding: 10px 12px;
+    }
+    .exec-item .k {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .exec-item .v {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--text);
+      margin-top: 2px;
+      word-break: break-word;
     }
 
     .two-col {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px;
+      gap: 22px;
     }
 
     .item-card {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 14px;
-      margin-bottom: 10px;
+      background: var(--surface);
+      border-radius: 12px;
+      box-shadow: var(--shadow-out-sm);
+      padding: 14px 16px;
+      margin-bottom: 12px;
     }
     .item-card:last-child {
       margin-bottom: 0;
@@ -320,30 +342,30 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       margin: 8px 0;
     }
     .hop-node {
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 3px 8px;
+      border-radius: 8px;
+      box-shadow: var(--shadow-in);
+      padding: 4px 10px;
       font-family: var(--mono);
       font-size: 11.5px;
       color: var(--text);
     }
     .hop-arrow {
       color: var(--accent);
-      font-weight: 600;
-      font-size: 12px;
+      font-weight: 700;
+      font-size: 13px;
     }
 
     .mono-box {
       margin-top: 8px;
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 8px 10px;
+      border-radius: 10px;
+      box-shadow: var(--shadow-in);
+      padding: 9px 12px;
       font-family: var(--mono);
       font-size: 12px;
       color: var(--muted);
@@ -354,25 +376,17 @@
     .filter-row {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       flex-wrap: wrap;
     }
     .filter-btn {
-      padding: 4px 10px;
+      padding: 5px 12px;
       font-size: 12px;
       border-radius: 999px;
     }
     .filter-btn.active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
+      box-shadow: var(--shadow-in);
       color: var(--accent);
-    }
-    .errors-toggle {
-      padding: 4px 10px;
-      font-size: 12px;
-      border-radius: 999px;
-      color: var(--muted);
-      background: var(--surface-subtle);
     }
 
     table {
@@ -382,8 +396,8 @@
     }
     th, td {
       text-align: left;
-      padding: 9px 10px;
-      border-bottom: 1px solid var(--border);
+      padding: 10px;
+      border-bottom: 1px solid #D5DCE6;
     }
     th {
       font-size: 11px;
@@ -396,10 +410,10 @@
       cursor: pointer;
     }
     tr.history-row:hover {
-      background: var(--bg);
+      background: rgba(255, 255, 255, 0.45);
     }
     tr.history-row.active {
-      background: var(--accent-soft);
+      background: rgba(37, 99, 235, 0.08);
     }
 
     .empty {
@@ -412,7 +426,7 @@
 
     @media (max-width: 900px) {
       .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .two-col { grid-template-columns: 1fr; }
+      .exec-grid, .two-col { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -421,15 +435,15 @@
     <header>
       <div class="brand">
         <h1>CloudDrift Guard</h1>
-        <span id="activeScanId" class="scan-badge">No scan loaded</span>
+        <span id="activeScanId" class="pill">No scan loaded</span>
         <span id="statusLine" class="status-line">Ready</span>
       </div>
-      <div class="header-actions">
-        <button id="downloadReportBtn" disabled>Download Report</button>
+      <div class="toolbar-actions">
+        <button id="downloadReportBtn" disabled>Export Report</button>
       </div>
     </header>
 
-    <section class="panel">
+    <section class="neo-card">
       <div class="toolbar-row">
         <label class="field">
           Web App URL
@@ -444,21 +458,22 @@
           <input id="roleName" type="text" value="dev-backup-role" />
         </label>
         <div class="toolbar-actions">
-          <button id="runScanBtn" class="primary">Run Scan</button>
-          <label class="toggle">
+          <label id="demoModeLabel" class="neo-toggle">
             <input id="demoModeToggle" type="checkbox" />
             Demo Mode
           </label>
+          <button id="runScanBtn" class="primary">Run Scan</button>
           <button id="remediateBtn">Remediate</button>
-          <button id="compareLatestBtn">Compare</button>
           <div class="more-menu">
-            <button id="moreBtn" aria-expanded="false" aria-haspopup="true">More ▾</button>
+            <button id="moreBtn" class="sm" aria-expanded="false" aria-haspopup="true">More ▾</button>
             <div id="morePopover" class="more-popover hidden">
-              <label class="toggle">
+              <button id="compareLatestBtn" class="sm">Compare Latest</button>
+              <label class="neo-toggle">
                 <input id="dryRunToggle" type="checkbox" />
                 Dry Run
               </label>
               <button id="refreshHistoryBtn" class="sm">Refresh History</button>
+              <button id="errorsToggleBtn" class="sm hidden">Errors (0)</button>
             </div>
           </div>
         </div>
@@ -476,54 +491,66 @@
         <div class="kpi-value"><span id="kpiSeverity" class="badge sev-info">--</span></div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">Delta</div>
+        <div class="kpi-label">Score Delta</div>
         <div class="kpi-value"><span id="kpiDelta" class="badge delta-flat">--</span></div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">Chains</div>
+        <div class="kpi-label">Attack Chains</div>
         <div class="kpi-value" id="kpiChains">0</div>
       </div>
     </section>
 
-    <section id="deltaPanel" class="panel hidden">
+    <section class="neo-card">
       <div class="section-header">
-        <h2>Scan Delta</h2>
-        <span id="deltaIds" class="scan-badge"></span>
+        <h2>Audit Report — Executive Summary</h2>
       </div>
-      <div id="deltaSummary" style="margin-bottom: 8px;"></div>
-      <div id="deltaDetails" class="mono-box"></div>
+      <div id="execSummary" class="exec-grid">
+        <div class="exec-item"><div class="k">Scan ID</div><div class="v" id="execScanId">--</div></div>
+        <div class="exec-item"><div class="k">Target</div><div class="v" id="execTarget">--</div></div>
+        <div class="exec-item"><div class="k">Timestamp (UTC)</div><div class="v" id="execTime">--</div></div>
+      </div>
     </section>
 
-    <section class="panel">
+    <section class="neo-card">
       <div class="section-header">
-        <h2>Attack Chains</h2>
+        <h2>Attack Chain Correlation</h2>
       </div>
-      <div id="chainsContainer" class="empty">Run a scan or select one from history.</div>
+      <div id="chainsContainer" class="empty">None detected. Run a scan to correlate web and cloud exposures.</div>
     </section>
 
     <div class="two-col">
-      <section class="panel">
+      <section class="neo-card">
         <div class="section-header">
-          <h2>Findings</h2>
+          <h2>Verified Findings</h2>
           <div class="filter-row">
             <button class="filter-btn active" data-filter="all">All</button>
             <button class="filter-btn" data-filter="cloud">Cloud</button>
             <button class="filter-btn" data-filter="web">Web</button>
-            <button id="errorsToggleBtn" class="errors-toggle hidden">Errors (0)</button>
           </div>
         </div>
         <div id="findingsContainer" class="empty">No findings loaded.</div>
       </section>
 
-      <section class="panel">
+      <section class="neo-card">
         <div class="section-header">
           <h2>Remediation Playbook</h2>
+          <button id="playbookToggleBtn" class="sm hidden">Show all</button>
         </div>
-        <div id="playbookContainer" class="empty">No remediation items loaded.</div>
+        <div id="playbookContainer" class="empty">Run a scan to generate remediation steps.</div>
       </section>
     </div>
 
-    <section class="panel">
+    <section id="deltaPanel" class="neo-card">
+      <div class="section-header">
+        <h2>Before / After Verification</h2>
+        <span id="verificationStatus" class="badge delta-flat">Pending</span>
+      </div>
+      <div id="deltaIds" class="pill hidden" style="margin-bottom: 10px;"></div>
+      <div id="deltaSummary" class="status-line">Run a baseline scan, apply remediation, and re-scan (or click Compare Latest in More) to verify posture improvement.</div>
+      <div id="deltaDetails" class="mono-box hidden"></div>
+    </section>
+
+    <section class="neo-card">
       <div class="section-header">
         <h2>Scan History</h2>
         <button id="compareSelectedBtn" class="sm" disabled>Compare Selected (0/2)</button>

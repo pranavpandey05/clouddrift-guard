@@ -7,12 +7,16 @@
     info: 0,
   };
 
+  const MAX_PLAYBOOK_DEFAULT = 3;
+  const EVIDENCE_MAX_CHARS = 140;
+
   const state = {
     currentScan: null,
     history: [],
     selectedForCompare: new Set(),
     findingFilter: "all",
     showErrors: false,
+    showAllPlaybook: false,
   };
 
   const els = {
@@ -22,27 +26,32 @@
     webappUrl: document.getElementById("webappUrl"),
     bucketName: document.getElementById("bucketName"),
     roleName: document.getElementById("roleName"),
-    runScanBtn: document.getElementById("runScanBtn"),
+    demoModeLabel: document.getElementById("demoModeLabel"),
     demoModeToggle: document.getElementById("demoModeToggle"),
+    runScanBtn: document.getElementById("runScanBtn"),
     remediateBtn: document.getElementById("remediateBtn"),
-    compareLatestBtn: document.getElementById("compareLatestBtn"),
     moreBtn: document.getElementById("moreBtn"),
     morePopover: document.getElementById("morePopover"),
+    compareLatestBtn: document.getElementById("compareLatestBtn"),
     dryRunToggle: document.getElementById("dryRunToggle"),
     refreshHistoryBtn: document.getElementById("refreshHistoryBtn"),
+    errorsToggleBtn: document.getElementById("errorsToggleBtn"),
     remediateOutput: document.getElementById("remediateOutput"),
     kpiScore: document.getElementById("kpiScore"),
     kpiSeverity: document.getElementById("kpiSeverity"),
     kpiDelta: document.getElementById("kpiDelta"),
     kpiChains: document.getElementById("kpiChains"),
-    deltaPanel: document.getElementById("deltaPanel"),
+    execScanId: document.getElementById("execScanId"),
+    execTarget: document.getElementById("execTarget"),
+    execTime: document.getElementById("execTime"),
+    chainsContainer: document.getElementById("chainsContainer"),
+    findingsContainer: document.getElementById("findingsContainer"),
+    playbookContainer: document.getElementById("playbookContainer"),
+    playbookToggleBtn: document.getElementById("playbookToggleBtn"),
+    verificationStatus: document.getElementById("verificationStatus"),
     deltaIds: document.getElementById("deltaIds"),
     deltaSummary: document.getElementById("deltaSummary"),
     deltaDetails: document.getElementById("deltaDetails"),
-    chainsContainer: document.getElementById("chainsContainer"),
-    findingsContainer: document.getElementById("findingsContainer"),
-    errorsToggleBtn: document.getElementById("errorsToggleBtn"),
-    playbookContainer: document.getElementById("playbookContainer"),
     historyBody: document.getElementById("historyBody"),
     compareSelectedBtn: document.getElementById("compareSelectedBtn"),
   };
@@ -68,8 +77,56 @@
   }
 
   function isErrorFinding(finding) {
-    const cat = String(finding.category || "");
-    return cat === "cloud_scan_error" || cat === "web_scan_error" || cat.endsWith("_error");
+    const cat = String(finding.category || "").toLowerCase();
+    const title = String(finding.title || "").toLowerCase();
+    const ev = String(finding.evidence || "").toLowerCase();
+    return (
+      cat === "cloud_scan_error" ||
+      cat === "web_scan_error" ||
+      cat.endsWith("_error") ||
+      ev.includes("connection refused") ||
+      title.includes("unreachable")
+    );
+  }
+
+  function sanitizeEvidenceForUi(raw) {
+    if (!raw) return "";
+    return String(raw)
+      .replace(
+        /\b(aws_secret_access_key|aws_access_key_id|secret_key|api_key|token|password|passwd)\s*([=:])\s*([^\s,;]+)/gi,
+        "$1$2[MASKED]"
+      )
+      .replace(/\bAKIA[0-9A-Z]{16}\b/g, "[MASKED_AWS_KEY]")
+      .trim();
+  }
+
+  function buildTruncatedEvidence(rawText) {
+    const clean = sanitizeEvidenceForUi(rawText);
+    if (!clean) return null;
+
+    const lines = clean.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const previewLines = lines.slice(0, 2).join("\n");
+    const isLong = lines.length > 2 || previewLines.length > EVIDENCE_MAX_CHARS;
+    const shortText = isLong
+      ? `${previewLines.slice(0, EVIDENCE_MAX_CHARS).trimEnd()}…`
+      : previewLines;
+
+    const wrapper = makeEl("div");
+    const box = makeEl("div", "mono-box", shortText);
+    wrapper.appendChild(box);
+
+    if (isLong) {
+      let expanded = false;
+      const toggleBtn = makeEl("button", "sm", "Details");
+      toggleBtn.style.marginTop = "8px";
+      toggleBtn.addEventListener("click", () => {
+        expanded = !expanded;
+        box.textContent = expanded ? clean : shortText;
+        toggleBtn.textContent = expanded ? "Hide details" : "Details";
+      });
+      wrapper.appendChild(toggleBtn);
+    }
+    return wrapper;
   }
 
   async function apiJson(url, options = {}) {
@@ -88,6 +145,18 @@
     return res.json();
   }
 
+  function deduplicateFindings(findings) {
+    const seen = new Set();
+    const out = [];
+    for (const f of findings) {
+      const key = `${f.source}::${f.category}::${f.title}::${f.resource}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(f);
+    }
+    return out;
+  }
+
   function buildPlaybook(findings, attackChains) {
     const chainMap = {};
     const chainBoosts = {};
@@ -99,22 +168,40 @@
       }
     }
 
-    const items = [];
+    const dedupMap = new Map();
     for (const f of findings || []) {
       if (f.severity === "info" || isErrorFinding(f)) continue;
-      const chains = Array.from(new Set(chainMap[f.id] || [])).sort();
+      const chains = Array.from(new Set(chainMap[f.id] || []));
       const baseWeight = SEVERITY_WEIGHTS[f.severity] || 0;
       const chainWeight = chains.reduce((acc, cid) => acc + (chainBoosts[cid] || 0), 0);
-      items.push({
-        finding_id: f.id,
-        title: f.title,
-        severity: f.severity,
-        remediation: f.remediation,
-        breaks_chains: chains,
-        impact: baseWeight + chainWeight,
-      });
+      const impact = baseWeight + chainWeight;
+      const dedupKey = `${String(f.title || "").trim().toLowerCase()}::${String(f.remediation || "").trim().toLowerCase()}`;
+
+      const existing = dedupMap.get(dedupKey);
+      if (!existing) {
+        dedupMap.set(dedupKey, {
+          finding_id: f.id,
+          title: f.title,
+          severity: f.severity,
+          remediation: f.remediation,
+          breaks_chains: chains,
+          impact,
+        });
+      } else {
+        existing.breaks_chains = Array.from(
+          new Set(existing.breaks_chains.concat(chains))
+        );
+        if (impact > existing.impact) {
+          existing.impact = impact;
+          existing.severity = f.severity;
+        }
+      }
     }
 
+    const items = Array.from(dedupMap.values()).map((item) => ({
+      ...item,
+      breaks_chains: item.breaks_chains.sort(),
+    }));
     items.sort((a, b) => b.impact - a.impact || a.finding_id.localeCompare(b.finding_id));
     return items.map((item, idx) => ({ ...item, priority: idx + 1 }));
   }
@@ -132,7 +219,7 @@
     }
   }
 
-  function renderKpis(scan) {
+  function renderExecutiveSummary(scan) {
     if (!scan) return;
     const chains = scan.attack_chains || [];
 
@@ -142,6 +229,10 @@
     els.kpiChains.textContent = String(chains.length);
     els.activeScanId.textContent = scan.scan_id;
     els.downloadReportBtn.disabled = false;
+
+    els.execScanId.textContent = scan.scan_id;
+    els.execTarget.textContent = `${scan.webapp_url} | ${scan.bucket_name}`;
+    els.execTime.textContent = new Date(scan.created_at).toISOString();
 
     const idx = state.history.findIndex((h) => h.scan_id === scan.scan_id);
     if (idx !== -1 && idx + 1 < state.history.length) {
@@ -169,7 +260,7 @@
     const chains = (scan && scan.attack_chains) || [];
     if (!chains.length) {
       els.chainsContainer.className = "empty";
-      els.chainsContainer.textContent = "No multi-step attack chains detected.";
+      els.chainsContainer.textContent = "None detected.";
       return;
     }
     els.chainsContainer.className = "";
@@ -212,7 +303,8 @@
 
   function renderFindings(scan) {
     clearEl(els.findingsContainer);
-    const all = (scan && scan.findings) || [];
+    const rawAll = (scan && scan.findings) || [];
+    const all = deduplicateFindings(rawAll);
     const bySource =
       state.findingFilter === "all"
         ? all
@@ -225,7 +317,7 @@
       els.errorsToggleBtn.classList.remove("hidden");
       els.errorsToggleBtn.textContent = state.showErrors
         ? `Hide Errors (${errorItems.length})`
-        : `Errors (${errorItems.length})`;
+        : `Show Errors (${errorItems.length})`;
     } else {
       els.errorsToggleBtn.classList.add("hidden");
       state.showErrors = false;
@@ -235,7 +327,7 @@
     if (!visible.length) {
       els.findingsContainer.className = "empty";
       els.findingsContainer.textContent = errorItems.length
-        ? `No findings shown (${errorItems.length} probe errors collapsed).`
+        ? `No active findings (${errorItems.length} probe errors hidden in More).`
         : "No findings match the current filter.";
       return;
     }
@@ -253,8 +345,9 @@
       card.appendChild(top);
 
       card.appendChild(makeEl("div", "status-line", `${f.category} • ${f.resource}`));
-      if (f.evidence) {
-        card.appendChild(makeEl("div", "mono-box", f.evidence));
+      const evidenceEl = buildTruncatedEvidence(f.evidence);
+      if (evidenceEl) {
+        card.appendChild(evidenceEl);
       }
       els.findingsContainer.appendChild(card);
     }
@@ -264,13 +357,28 @@
     clearEl(els.playbookContainer);
     const items = scan ? buildPlaybook(scan.findings, scan.attack_chains) : [];
     if (!items.length) {
+      els.playbookToggleBtn.classList.add("hidden");
       els.playbookContainer.className = "empty";
       els.playbookContainer.textContent = "No remediation actions required.";
       return;
     }
     els.playbookContainer.className = "";
 
-    for (const item of items) {
+    if (items.length > MAX_PLAYBOOK_DEFAULT) {
+      els.playbookToggleBtn.classList.remove("hidden");
+      els.playbookToggleBtn.textContent = state.showAllPlaybook
+        ? "Show top 3"
+        : `Show all (${items.length})`;
+    } else {
+      els.playbookToggleBtn.classList.add("hidden");
+      state.showAllPlaybook = false;
+    }
+
+    const visibleItems = state.showAllPlaybook
+      ? items
+      : items.slice(0, MAX_PLAYBOOK_DEFAULT);
+
+    for (const item of visibleItems) {
       const row = makeEl("div", "item-card");
       const top = makeEl("div", "card-top");
       top.appendChild(makeEl("div", "card-title", `#${item.priority} ${item.title}`));
@@ -305,7 +413,9 @@
 
   function renderScan(scan) {
     state.currentScan = scan;
-    renderKpis(scan);
+    state.showErrors = false;
+    state.showAllPlaybook = false;
+    renderExecutiveSummary(scan);
     renderChains(scan);
     renderFindings(scan);
     renderPlaybook(scan);
@@ -377,10 +487,22 @@
   }
 
   function renderDelta(delta) {
-    els.deltaPanel.classList.remove("hidden");
+    els.deltaIds.classList.remove("hidden");
+    els.deltaDetails.classList.remove("hidden");
     els.deltaIds.textContent = `${delta.baseline_scan_id} → ${delta.target_scan_id}`;
     els.deltaSummary.textContent = delta.summary;
     renderDeltaBadge(delta.risk_score_delta);
+
+    if (delta.risk_score_delta < 0) {
+      els.verificationStatus.className = "badge delta-down";
+      els.verificationStatus.textContent = "Verified Improved";
+    } else if (delta.risk_score_delta > 0) {
+      els.verificationStatus.className = "badge delta-up";
+      els.verificationStatus.textContent = "Regression";
+    } else {
+      els.verificationStatus.className = "badge delta-flat";
+      els.verificationStatus.textContent = "No Change";
+    }
 
     const resolvedNames = (delta.resolved_findings || []).map((f) => f.id);
     const newNames = (delta.new_findings || []).map((f) => f.id);
@@ -394,16 +516,16 @@
     els.deltaDetails.textContent = lines.join("\n");
   }
 
-  async function refreshHistory(loadLatestIfEmpty = false) {
-    setStatus("Refreshing history...");
+  function syncDemoToggleStyle() {
+    if (!els.demoModeLabel || !els.demoModeToggle) return;
+    els.demoModeLabel.classList.toggle("is-checked", els.demoModeToggle.checked);
+  }
+
+  async function refreshHistory() {
     try {
       state.history = await apiJson("/api/scans");
       renderHistory();
-      if (loadLatestIfEmpty && !state.currentScan && state.history.length > 0) {
-        await loadScan(state.history[0].scan_id);
-      } else {
-        setStatus("Ready");
-      }
+      setStatus("Ready");
     } catch (err) {
       setStatus(`Error: ${err.message}`);
     }
@@ -434,9 +556,12 @@
         method: "POST",
         body: JSON.stringify(payload),
       });
-      await refreshHistory(false);
+      await refreshHistory();
       renderScan(scan);
-      setStatus(`Scan complete`);
+      if (state.history.length >= 2) {
+        await compareScans(state.history[1].scan_id, state.history[0].scan_id);
+      }
+      setStatus("Scan complete");
     } catch (err) {
       setStatus(`Scan failed: ${err.message}`);
     } finally {
@@ -446,7 +571,7 @@
 
   async function remediateLab() {
     els.remediateBtn.disabled = true;
-    const dryRun = els.dryRunToggle.checked;
+    const dryRun = Boolean(els.dryRunToggle && els.dryRunToggle.checked);
     setStatus(dryRun ? "Running dry-run..." : "Remediating...");
     try {
       const payload = {
@@ -471,7 +596,7 @@
   }
 
   async function compareScans(baseId, targetId) {
-    setStatus(`Comparing scans...`);
+    setStatus("Comparing scans...");
     try {
       const delta = await apiJson(
         `/api/scans/compare?base_id=${encodeURIComponent(baseId)}&target_id=${encodeURIComponent(targetId)}`
@@ -483,13 +608,14 @@
     }
   }
 
-  els.runScanBtn.addEventListener("click", runScan);
-  els.remediateBtn.addEventListener("click", remediateLab);
-  els.refreshHistoryBtn.addEventListener("click", () => {
+  function closeMorePopover() {
     els.morePopover.classList.add("hidden");
     els.moreBtn.setAttribute("aria-expanded", "false");
-    refreshHistory(false);
-  });
+  }
+
+  els.runScanBtn.addEventListener("click", runScan);
+  els.remediateBtn.addEventListener("click", remediateLab);
+  els.demoModeToggle.addEventListener("change", syncDemoToggleStyle);
 
   els.moreBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -499,17 +625,28 @@
 
   document.addEventListener("click", (e) => {
     if (!els.morePopover.contains(e.target) && e.target !== els.moreBtn) {
-      els.morePopover.classList.add("hidden");
-      els.moreBtn.setAttribute("aria-expanded", "false");
+      closeMorePopover();
     }
   });
 
   els.compareLatestBtn.addEventListener("click", () => {
+    closeMorePopover();
     if (state.history.length < 2) {
       setStatus("Need at least two scans to compare");
       return;
     }
     compareScans(state.history[1].scan_id, state.history[0].scan_id);
+  });
+
+  els.refreshHistoryBtn.addEventListener("click", () => {
+    closeMorePopover();
+    refreshHistory();
+  });
+
+  els.errorsToggleBtn.addEventListener("click", () => {
+    closeMorePopover();
+    state.showErrors = !state.showErrors;
+    renderFindings(state.currentScan);
   });
 
   els.compareSelectedBtn.addEventListener("click", () => {
@@ -526,9 +663,9 @@
     window.location.href = `/api/scans/${encodeURIComponent(state.currentScan.scan_id)}/report.md`;
   });
 
-  els.errorsToggleBtn.addEventListener("click", () => {
-    state.showErrors = !state.showErrors;
-    renderFindings(state.currentScan);
+  els.playbookToggleBtn.addEventListener("click", () => {
+    state.showAllPlaybook = !state.showAllPlaybook;
+    renderPlaybook(state.currentScan);
   });
 
   document.querySelectorAll(".filter-btn").forEach((btn) => {
@@ -544,6 +681,7 @@
   if (!isLocalhost && els.demoModeToggle) {
     els.demoModeToggle.checked = true;
   }
+  syncDemoToggleStyle();
 
-  refreshHistory(true);
+  refreshHistory();
 })();
