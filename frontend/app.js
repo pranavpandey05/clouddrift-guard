@@ -22,6 +22,7 @@
     runScanBtn: document.getElementById("runScanBtn"),
     remediateBtn: document.getElementById("remediateBtn"),
     dryRunToggle: document.getElementById("dryRunToggle"),
+    demoModeToggle: document.getElementById("demoModeToggle"),
     compareLatestBtn: document.getElementById("compareLatestBtn"),
     downloadReportBtn: document.getElementById("downloadReportBtn"),
     refreshHistoryBtn: document.getElementById("refreshHistoryBtn"),
@@ -428,6 +429,7 @@
         webapp_url: els.webappUrl.value.trim(),
         bucket_name: els.bucketName.value.trim(),
         role_name: els.roleName.value.trim(),
+        demo_mode: Boolean(els.demoModeToggle && els.demoModeToggle.checked),
       };
       const scan = await apiJson("/api/scan", {
         method: "POST",
@@ -452,6 +454,7 @@
         bucket_name: els.bucketName.value.trim(),
         role_name: els.roleName.value.trim(),
         dry_run: dryRun,
+        demo_mode: Boolean(els.demoModeToggle && els.demoModeToggle.checked),
       };
       const res = await apiJson("/api/remediate", {
         method: "POST",
@@ -516,6 +519,11 @@
       renderFindings(state.currentScan);
     });
   });
+
+  const isLocalhost = ["localhost", "127.0.0.1", ""].includes(window.location.hostname);
+  if (!isLocalhost && els.demoModeToggle) {
+    els.demoModeToggle.checked = true;
+  }
 
   refreshHistory(true);
 })();

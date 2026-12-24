@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
+from app import main as app_main
 from app.database import Base, get_db
 from app.engine.correlator import correlate
 from app.engine.scorer import compute_delta, score_findings
@@ -458,5 +459,104 @@ def test_offline_scan_remediate_compare_flow(tmp_path: Path):
                 "chain-web-exposure-to-iam-escalation",
             }
     finally:
+        app.dependency_overrides.clear()
+        test_engine.dispose()
+
+
+def test_demo_mode_scan_remediate_compare_flow(tmp_path: Path):
+    """Exercise POST /api/scan -> POST /api/remediate -> GET /api/scans/compare with demo_mode=True."""
+    db_path = tmp_path / "test_demo_clouddrift.db"
+    test_engine = create_engine(
+        f"sqlite:///{db_path}", connect_args={"check_same_thread": False}
+    )
+    TestingSessionLocal = sessionmaker(
+        autocommit=False, autoflush=False, bind=test_engine
+    )
+    Base.metadata.create_all(bind=test_engine)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app_main._demo_lab_state["remediated"] = False
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            scan_payload = {
+                "webapp_url": "http://localhost:8001",
+                "bucket_name": "company-backups-dev",
+                "role_name": "dev-backup-role",
+                "demo_mode": True,
+            }
+            before_resp = client.post("/api/scan", json=scan_payload)
+            assert before_resp.status_code == 200
+            before_data = before_resp.json()
+            before_chain_ids = {c["id"] for c in before_data["attack_chains"]}
+            assert "chain-web-config-to-public-s3" in before_chain_ids
+            assert "chain-web-exposure-to-iam-escalation" in before_chain_ids
+            assert any(f["source"] == "cloud" for f in before_data["findings"])
+            assert any(f["source"] == "web" for f in before_data["findings"])
+
+            dry_resp = client.post(
+                "/api/remediate",
+                json={
+                    "bucket_name": "company-backups-dev",
+                    "role_name": "dev-backup-role",
+                    "dry_run": True,
+                    "demo_mode": True,
+                },
+            )
+            assert dry_resp.status_code == 200
+            assert dry_resp.json()["dry_run"] is True
+            assert app_main._demo_lab_state["remediated"] is False
+
+            rem_resp = client.post(
+                "/api/remediate",
+                json={
+                    "bucket_name": "company-backups-dev",
+                    "role_name": "dev-backup-role",
+                    "dry_run": False,
+                    "demo_mode": True,
+                },
+            )
+            assert rem_resp.status_code == 200
+            rem_data = rem_resp.json()
+            assert rem_data["dry_run"] is False
+            assert rem_data["demo_mode"] is True
+            assert len(rem_data["actions_taken"]) == 4
+
+            after_resp = client.post("/api/scan", json=scan_payload)
+            assert after_resp.status_code == 200
+            after_data = after_resp.json()
+            assert after_data["risk_score"] < before_data["risk_score"]
+            assert after_data["attack_chains"] == []
+            assert all(f["source"] == "web" for f in after_data["findings"])
+
+            compare_resp = client.get(
+                "/api/scans/compare",
+                params={
+                    "base_id": before_data["scan_id"],
+                    "target_id": after_data["scan_id"],
+                },
+            )
+            assert compare_resp.status_code == 200
+            delta = compare_resp.json()
+            assert delta["risk_score_delta"] < 0
+            assert {f["id"] for f in delta["resolved_findings"]} == {
+                "cloud-s3-public-acl-company-backups-dev",
+                "cloud-s3-public-policy-company-backups-dev",
+                "cloud-s3-no-pab-company-backups-dev",
+                "cloud-iam-wildcard-dev-backup-role-dev-backup-inline-policy",
+            }
+            assert delta["new_findings"] == []
+            assert {c["id"] for c in delta["resolved_attack_chains"]} == {
+                "chain-web-config-to-public-s3",
+                "chain-web-exposure-to-iam-escalation",
+            }
+    finally:
+        app_main._demo_lab_state["remediated"] = False
         app.dependency_overrides.clear()
         test_engine.dispose()

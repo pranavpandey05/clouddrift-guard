@@ -35,6 +35,122 @@ from app.scanners.web_scanner import WebScanner
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
+# Simulated lab state for built-in Demo Mode (no LocalStack/Docker required)
+_demo_lab_state: dict[str, bool] = {"remediated": False}
+
+
+def _build_demo_findings(
+    webapp_url: str, bucket_name: str, role_name: str, remediated: bool
+) -> tuple[list[Finding], list[Finding]]:
+    """Generate realistic web and S3/IAM findings for Demo Mode."""
+    base_url = webapp_url.rstrip("/")
+    web_findings = [
+        Finding(
+            id="web-exposed-env",
+            source="web",
+            category="exposed_env",
+            title="Exposed environment configuration at /.env",
+            description="The web application serves /.env containing cloud storage references and credentials.",
+            severity=SeverityLevel.CRITICAL,
+            resource=f"{base_url}/.env",
+            evidence=(
+                f"BUCKET_URL=http://localhost:4566/{bucket_name}/backup-2026-12.tar.gz "
+                "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE AWS_SECRET_ACCESS_KEY=demo-secret-key"
+            ),
+            remediation="Remove /.env from web root and block access to dot-files.",
+            metadata={"bucket_references": [bucket_name]},
+        ),
+        Finding(
+            id="web-exposed-config",
+            source="web",
+            category="exposed_config",
+            title="Exposed runtime configuration at /api/config",
+            description="Unauthenticated /api/config endpoint leaks internal S3 backup bucket metadata.",
+            severity=SeverityLevel.HIGH,
+            resource=f"{base_url}/api/config",
+            evidence=f"backup_url=http://localhost:4566/{bucket_name}/backup-2026-12.tar.gz",
+            remediation="Require authentication on /api/config and omit internal bucket names.",
+            metadata={"bucket_references": [bucket_name]},
+        ),
+        Finding(
+            id="web-permissive-cors",
+            source="web",
+            category="permissive_cors",
+            title="Wildcard CORS policy (Access-Control-Allow-Origin: *)",
+            description="The application allows arbitrary origins to read responses.",
+            severity=SeverityLevel.HIGH,
+            resource=base_url,
+            evidence="Access-Control-Allow-Origin: *",
+            remediation="Restrict Access-Control-Allow-Origin to trusted origins.",
+        ),
+        Finding(
+            id="web-missing-security-headers",
+            source="web",
+            category="missing_security_headers",
+            title="Missing HTTP security headers",
+            description="Response lacks Content-Security-Policy and X-Frame-Options headers.",
+            severity=SeverityLevel.LOW,
+            resource=base_url,
+            evidence="Missing: Content-Security-Policy, X-Frame-Options",
+            remediation="Add standard security headers at the reverse proxy or app middleware.",
+        ),
+    ]
+
+    if remediated:
+        return [], web_findings
+
+    cloud_findings = [
+        Finding(
+            id=f"cloud-s3-public-acl-{bucket_name}",
+            source="cloud",
+            category="s3_public_acl",
+            title=f"S3 bucket '{bucket_name}' has public ACL grants",
+            description="The S3 bucket ACL grants read access to AllUsers (public).",
+            severity=SeverityLevel.HIGH,
+            resource=f"arn:aws:s3:::{bucket_name}",
+            evidence="AllUsers (public):READ",
+            remediation=f"Set bucket '{bucket_name}' ACL to private.",
+            metadata={"bucket_name": bucket_name},
+        ),
+        Finding(
+            id=f"cloud-s3-public-policy-{bucket_name}",
+            source="cloud",
+            category="s3_public_policy",
+            title=f"S3 bucket '{bucket_name}' has public bucket policy",
+            description="Bucket policy allows Principal '*' to perform s3:GetObject.",
+            severity=SeverityLevel.CRITICAL,
+            resource=f"arn:aws:s3:::{bucket_name}",
+            evidence="Effect=Allow Principal=* Action=s3:GetObject",
+            remediation=f"Delete public bucket policy on '{bucket_name}' and enable PublicAccessBlock.",
+            metadata={"bucket_name": bucket_name},
+        ),
+        Finding(
+            id=f"cloud-s3-no-pab-{bucket_name}",
+            source="cloud",
+            category="s3_public_access_block_disabled",
+            title=f"S3 bucket '{bucket_name}' lacks PublicAccessBlock",
+            description="PublicAccessBlock is not enabled on the S3 bucket.",
+            severity=SeverityLevel.MEDIUM,
+            resource=f"arn:aws:s3:::{bucket_name}",
+            evidence="PublicAccessBlockConfiguration missing",
+            remediation=f"Enable all four PublicAccessBlock settings on '{bucket_name}'.",
+            metadata={"bucket_name": bucket_name},
+        ),
+        Finding(
+            id=f"cloud-iam-wildcard-{role_name}-dev-backup-inline-policy",
+            source="cloud",
+            category="iam_wildcard_privilege",
+            title=f"IAM role '{role_name}' has wildcard inline policy",
+            description="Inline policy 'dev-backup-inline-policy' grants Action '*' on Resource '*'.",
+            severity=SeverityLevel.HIGH,
+            resource=f"arn:aws:iam::role/{role_name}",
+            evidence="Policy=dev-backup-inline-policy Effect=Allow Action=* Resource=*",
+            remediation=f"Remove wildcard inline policy from '{role_name}' and apply least-privilege permissions.",
+            metadata={"role_name": role_name},
+        ),
+    ]
+    return cloud_findings, web_findings
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -88,14 +204,22 @@ def _record_to_scan_response(record: ScanRecord) -> ScanResponse:
 @app.post("/api/scan", response_model=ScanResponse)
 def run_scan(request: ScanRequest, db: Session = Depends(get_db)) -> ScanResponse:
     """Execute cloud + web scans, correlate attack chains, score, and persist."""
-    cloud_scanner = CloudScanner()
-    web_scanner = WebScanner()
+    if request.demo_mode:
+        cloud_findings, web_findings = _build_demo_findings(
+            webapp_url=request.webapp_url,
+            bucket_name=request.bucket_name,
+            role_name=request.role_name,
+            remediated=_demo_lab_state["remediated"],
+        )
+    else:
+        cloud_scanner = CloudScanner()
+        web_scanner = WebScanner()
 
-    cloud_findings = cloud_scanner.scan(request.bucket_name, request.role_name)
-    try:
-        web_findings = web_scanner.scan(request.webapp_url)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        cloud_findings = cloud_scanner.scan(request.bucket_name, request.role_name)
+        try:
+            web_findings = web_scanner.scan(request.webapp_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     all_findings = cloud_findings + web_findings
     attack_chains = correlate(cloud_findings, web_findings)
@@ -240,6 +364,7 @@ def remediate_lab(request: RemediateRequest) -> dict[str, Any]:
     if request.dry_run:
         return {
             "dry_run": True,
+            "demo_mode": request.demo_mode,
             "bucket_name": request.bucket_name,
             "role_name": request.role_name,
             "planned_actions": [
@@ -247,6 +372,21 @@ def remediate_lab(request: RemediateRequest) -> dict[str, Any]:
                 f"Delete public bucket policy on '{request.bucket_name}'",
                 f"Enable PublicAccessBlock on '{request.bucket_name}'",
                 f"Remove wildcard inline policies from IAM role '{request.role_name}'",
+            ],
+        }
+
+    if request.demo_mode:
+        _demo_lab_state["remediated"] = True
+        return {
+            "dry_run": False,
+            "demo_mode": True,
+            "bucket_name": request.bucket_name,
+            "role_name": request.role_name,
+            "actions_taken": [
+                f"[Demo] Set bucket '{request.bucket_name}' ACL to private",
+                f"[Demo] Deleted bucket policy on '{request.bucket_name}'",
+                f"[Demo] Enabled PublicAccessBlock on '{request.bucket_name}'",
+                f"[Demo] Deleted wildcard inline policy 'dev-backup-inline-policy' from '{request.role_name}'",
             ],
         }
 

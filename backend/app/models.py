@@ -77,6 +77,7 @@ class ScanRequest(BaseModel):
     webapp_url: str = Field(default="http://localhost:8001")
     bucket_name: str = Field(default="company-backups-dev")
     role_name: str = Field(default="dev-backup-role")
+    demo_mode: bool = False
 
 
 class RemediateRequest(BaseModel):
@@ -85,6 +86,7 @@ class RemediateRequest(BaseModel):
     bucket_name: str = Field(default="company-backups-dev")
     role_name: str = Field(default="dev-backup-role")
     dry_run: bool = False
+    demo_mode: bool = False
 
 
 class ScanResponse(BaseModel):
